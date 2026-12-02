@@ -1,0 +1,27 @@
+<resources>
+    <string name="app_name">Cricket</string>
+    <string name="tagline">Eleven-sum card solitaire</string>
+    <string name="play_game">Deal New Hand</string>
+    <string name="how_to_play">How to Play</string>
+    <string name="difficulty_label">Difficulty</string>
+    <string name="games_won_label">Wins</string>
+    <string name="games_played_label">Played</string>
+    <string name="draw_pile_label">Draw</string>
+    <string name="flip_next">Flip Card</string>
+    <string name="clear_combo">Clear Combo</string>
+    <string name="clear_selection">Deselect</string>
+    <string name="hint_action">Hint</string>
+    <string name="watch_ad_joker">Watch Ad for Joker (%1$d left)</string>
+    <string name="joker_placing_banner">Tap any grid card to cover it with a Joker</string>
+    <string name="drag_prompt">Drag top card onto highlighted slots (%1$d left)</string>
+    <string name="win_title">Deck Cleared!</string>
+    <string name="win_subtitle">You emptied the draw pile and mastered the 3x3 board.</string>
+    <string name="loss_title">No Moves Left</string>
+    <string name="loss_subtitle">No face-up combo equals 11 or J+Q+K, and no facedown cards remain.</string>
+    <string name="play_again">Play Again</string>
+    <string name="back_to_menu">Main Menu</string>
+    <string name="back_button_cd">Back to menu</string>
+    <string name="rules_button_cd">View rules</string>
+    <string name="choose_joker_value">Choose Joker Value</string>
+    <string name="cancel">Cancel</string>
+</resources>

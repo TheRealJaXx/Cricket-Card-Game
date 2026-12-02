@@ -1,0 +1,6 @@
+{
+  "name": "Cricket",
+  "description": "Hyper-casual 3x3 card puzzle where you clear combos summing to 11 or J+Q+K until the draw pile runs out.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
