@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
                         stats = stats,
                         onSelectDifficulty = viewModel::selectDifficulty,
                         onPlayClick = { viewModel.startNewGame(stats.difficulty) },
+                        onStartTutorial = viewModel::startTutorial,
                         onShowRules = { showRules = true }
                     )
                     AppScreen.GAME -> GameScreen(
@@ -50,7 +51,14 @@ class MainActivity : ComponentActivity() {
                         onCancelJokerPlacement = viewModel::onCancelJokerPlacement,
                         onRequestHint = viewModel::onRequestHint,
                         onGiveUp = viewModel::onGiveUp,
-                        onReplay = { viewModel.startNewGame(stats.difficulty) }
+                        onStartStandardGame = { viewModel.startNewGame(stats.difficulty) },
+                        onReplay = {
+                            if (gameState.isTutorial) {
+                                viewModel.startTutorial()
+                            } else {
+                                viewModel.startNewGame(stats.difficulty)
+                            }
+                        }
                     )
                 }
 

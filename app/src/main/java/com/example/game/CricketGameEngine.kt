@@ -5,15 +5,19 @@ import kotlin.random.Random
 data class CricketGameState(
     val grid: List<GridSlot> = emptyList(),
     val drawPile: List<PlayingCard> = emptyList(),
+    val initialDrawPileSize: Int = 43,
     val selectedIndices: Set<Int> = emptySet(),
     val jokerAssignedValue: Int? = null,
     val jokersRemaining: Int = 2,
     val jokersUsed: Int = 0,
     val difficulty: Difficulty = Difficulty.STANDARD,
+    val isTutorial: Boolean = false,
     val phase: GamePhase = GamePhase.PLAYING,
     val hintedIndices: Set<Int> = emptySet(),
     val lastRevealedIndex: Int? = null,
     val movesCount: Int = 0,
+    val combosCleared: Int = 0,
+    val lastComboLabel: String? = null,
     val statusMessage: String? = null
 ) {
     val awaitingIndices: Set<Int>
@@ -42,6 +46,41 @@ data class CricketGameState(
 
     val isSelectionValidCombo: Boolean
         get() = CricketGameEngine.isSelectionValid(grid, selectedIndices, jokerAssignedValue)
+
+    val deckProgress: Float
+        get() = if (initialDrawPileSize <= 0) 1f else {
+            ((initialDrawPileSize - drawPile.size).toFloat() / initialDrawPileSize).coerceIn(0f, 1f)
+        }
+
+    val tutorialCoachMessage: String?
+        get() {
+            if (!isTutorial) return null
+            return when (phase) {
+                GamePhase.WON -> "Tutorial complete! You're ready for a full 52-card game."
+                GamePhase.AWAITING_REPLACEMENT ->
+                    "Drag the facedown Draw Pile card onto a highlighted DROP slot (${awaitingIndices.size} left). It reveals on drop!"
+                GamePhase.PLACING_JOKER ->
+                    "Tap any card on the 3×3 grid to replace it with a Joker."
+                else -> {
+                    val combo = CricketGameEngine.findFirstValidCombo(grid)
+                    if (combo != null) {
+                        val cards = combo.mapNotNull { grid.getOrNull(it)?.card }
+                        val isRoyal = cards.size == 3 &&
+                            cards.mapNotNull { it.rank }.toSet() == setOf(Rank.JACK, Rank.QUEEN, Rank.KING)
+                        when {
+                            isSelectionValidCombo -> "Nice! Now tap Clear Combo below."
+                            isRoyal -> "Royal Triple! Tap J, Q, and K together, then tap Clear Combo."
+                            combo.size >= 3 -> "3-Card Combo! Tap ${cards.joinToString(" + ") { it.displayRank }} = 11."
+                            else -> "Tap ${cards.joinToString(" + ") { it.displayRank }} to make 11, then tap Clear Combo."
+                        }
+                    } else if (faceDownIndices.isNotEmpty()) {
+                        "No combo totals 11 yet — tap Flip Card (or a facedown card) to reveal the next card."
+                    } else {
+                        null
+                    }
+                }
+            }
+        }
 }
 
 /**
@@ -78,12 +117,55 @@ object CricketGameEngine {
         val base = CricketGameState(
             grid = initialGrid,
             drawPile = remainingDraw,
+            initialDrawPileSize = remainingDraw.size,
             jokersRemaining = difficulty.maxJokers,
             jokersUsed = 0,
             difficulty = difficulty,
+            isTutorial = false,
             phase = GamePhase.PLAYING
         )
         return evaluateBoardState(base)
+    }
+
+    /**
+     * Curated 17-card mini-deck teaching 2-card 11, blind drop, flipping + 3-card 11, and J+Q+K.
+     */
+    fun newTutorialGame(): CricketGameState {
+        val tutorialGrid = listOf(
+            GridSlot(0, PlayingCard("T_4_S", Rank.FOUR, Suit.SPADES), isFaceUp = true),
+            GridSlot(1, PlayingCard("T_7_H", Rank.SEVEN, Suit.HEARTS), isFaceUp = true),
+            GridSlot(2, PlayingCard("T_A_H", Rank.ACE, Suit.HEARTS), isFaceUp = false),
+            GridSlot(3, PlayingCard("T_J_S", Rank.JACK, Suit.SPADES), isFaceUp = false),
+            GridSlot(4, PlayingCard("T_Q_H", Rank.QUEEN, Suit.HEARTS), isFaceUp = false),
+            GridSlot(5, PlayingCard("T_K_D", Rank.KING, Suit.DIAMONDS), isFaceUp = false),
+            GridSlot(6, PlayingCard("T_8_C", Rank.EIGHT, Suit.CLUBS), isFaceUp = false),
+            GridSlot(7, PlayingCard("T_9_D", Rank.NINE, Suit.DIAMONDS), isFaceUp = false),
+            GridSlot(8, PlayingCard("T_10_S", Rank.TEN, Suit.SPADES), isFaceUp = false)
+        )
+        val tutorialDrawPile = listOf(
+            PlayingCard("T_5_C", Rank.FIVE, Suit.CLUBS),
+            PlayingCard("T_5_D", Rank.FIVE, Suit.DIAMONDS),
+            PlayingCard("T_10_C", Rank.TEN, Suit.CLUBS),
+            PlayingCard("T_10_D", Rank.TEN, Suit.DIAMONDS),
+            PlayingCard("T_10_H", Rank.TEN, Suit.HEARTS),
+            PlayingCard("T_2_S", Rank.TWO, Suit.SPADES),
+            PlayingCard("T_3_C", Rank.THREE, Suit.CLUBS),
+            PlayingCard("T_6_D", Rank.SIX, Suit.DIAMONDS)
+        )
+        val hinted = findFirstValidCombo(tutorialGrid).orEmpty()
+        return evaluateBoardState(
+            CricketGameState(
+                grid = tutorialGrid,
+                drawPile = tutorialDrawPile,
+                initialDrawPileSize = tutorialDrawPile.size,
+                jokersRemaining = 1,
+                jokersUsed = 0,
+                difficulty = Difficulty.CASUAL,
+                isTutorial = true,
+                hintedIndices = hinted,
+                phase = GamePhase.PLAYING
+            )
+        )
     }
 
     fun toggleSelectCard(state: CricketGameState, index: Int): CricketGameState {
@@ -126,11 +208,19 @@ object CricketGameEngine {
             return state.copy(statusMessage = "Select cards totaling 11, or J + Q + K.")
         }
 
-        // If draw pile already has 0 cards (edge case), win immediately
+        val comboLabel = when {
+            state.isSelectedRoyalTriple -> "Royal Triple J+Q+K!"
+            state.selectedIndices.size >= 4 -> "${state.selectedIndices.size}-Card Combo!"
+            state.selectedIndices.size == 3 -> "3-Card Combo!"
+            else -> "11 Cleared!"
+        }
+
         if (state.drawPile.isEmpty()) {
             return state.copy(
                 selectedIndices = emptySet(),
                 jokerAssignedValue = null,
+                combosCleared = state.combosCleared + 1,
+                lastComboLabel = comboLabel,
                 phase = GamePhase.WON
             )
         }
@@ -149,6 +239,8 @@ object CricketGameEngine {
             hintedIndices = emptySet(),
             phase = GamePhase.AWAITING_REPLACEMENT,
             movesCount = state.movesCount + 1,
+            combosCleared = state.combosCleared + 1,
+            lastComboLabel = comboLabel,
             statusMessage = "Drag the top card onto each highlighted slot."
         )
     }
@@ -223,6 +315,7 @@ object CricketGameEngine {
                 hintedIndices = emptySet(),
                 lastRevealedIndex = targetIndex,
                 movesCount = state.movesCount + 1,
+                lastComboLabel = null,
                 statusMessage = null
             )
         )
@@ -276,7 +369,7 @@ object CricketGameEngine {
     }
 
     fun requestHint(state: CricketGameState): CricketGameState {
-        if (!state.difficulty.hintsEnabled) return state
+        if (!state.difficulty.hintsEnabled && !state.isTutorial) return state
         val validCombo = findFirstValidCombo(state.grid)
         return if (validCombo != null) {
             state.copy(
@@ -299,7 +392,7 @@ object CricketGameEngine {
 
     fun evaluateBoardState(state: CricketGameState): CricketGameState {
         if (state.drawPile.isEmpty()) {
-            return state.copy(phase = GamePhase.WON)
+            return state.copy(phase = GamePhase.WON, hintedIndices = emptySet())
         }
         if (state.awaitingIndices.isNotEmpty()) {
             return state.copy(phase = GamePhase.AWAITING_REPLACEMENT)
@@ -308,7 +401,8 @@ object CricketGameEngine {
             return state
         }
 
-        val hasCombo = findFirstValidCombo(state.grid) != null
+        val combo = findFirstValidCombo(state.grid)
+        val hasCombo = combo != null
         val hasFaceDown = state.grid.any { !it.isFaceUp }
 
         val nextPhase = when {
@@ -316,7 +410,11 @@ object CricketGameEngine {
             state.jokersRemaining > 0 -> GamePhase.DEADLOCKED_WITH_JOKER
             else -> GamePhase.LOST
         }
-        return state.copy(phase = nextPhase)
+        val tutorialHints = if (state.isTutorial && combo != null) combo else emptySet()
+        return state.copy(
+            phase = nextPhase,
+            hintedIndices = if (state.isTutorial) tutorialHints else state.hintedIndices
+        )
     }
 
     fun isSelectionValid(
@@ -341,14 +439,12 @@ object CricketGameEngine {
             if (cards.size < 2) return false
             return cards.sumOf { it.effectiveValue() } == 11
         } else {
-            // If one or more Jokers are selected, require explicit assigned value 1..11 (or auto-match if 1 joker)
             val nonJokerSum = cards.filter { !it.isJoker }.sumOf { it.effectiveValue() }
             if (jokerCount == 1) {
                 val needed = 11 - nonJokerSum
                 if (needed !in 1..11) return false
                 return jokerAssignedValue == null || jokerAssignedValue == needed
             }
-            // Multiple jokers in one selection
             val valPerJoker = jokerAssignedValue ?: return false
             return nonJokerSum + jokerCount * valPerJoker == 11
         }
@@ -362,7 +458,6 @@ object CricketGameEngine {
         val faceUpSlots = grid.filter { it.isFaceUp && !it.awaitingCover }
         if (faceUpSlots.isEmpty()) return null
 
-        // 1. Check J + Q + K rule
         val jack = faceUpSlots.firstOrNull { !it.card.isJoker && it.card.rank == Rank.JACK }
         val queen = faceUpSlots.firstOrNull { !it.card.isJoker && it.card.rank == Rank.QUEEN }
         val king = faceUpSlots.firstOrNull { !it.card.isJoker && it.card.rank == Rank.KING }
@@ -370,15 +465,12 @@ object CricketGameEngine {
             return setOf(jack.index, queen.index, king.index)
         }
 
-        // 2. Check non-joker subsets of size >= 2 summing to 11
         val numericSlots = faceUpSlots.filter { !it.card.isJoker }
         findSubsetSum(numericSlots, target = 11, minSize = 2)?.let { return it }
 
-        // 3. Check face-up Jokers (each Joker can represent 1..11)
         val jokers = faceUpSlots.filter { it.card.isJoker }
         if (jokers.isNotEmpty()) {
             val firstJoker = jokers.first()
-            // Joker alone = 11 is always valid, or Joker + subset <= 10
             for (subSum in 10 downTo 1) {
                 findSubsetSum(numericSlots, target = subSum, minSize = 1)?.let { sub ->
                     return sub + firstJoker.index

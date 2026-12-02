@@ -121,4 +121,44 @@ class CricketGameEngineTest {
         assertEquals(GamePhase.WON, state.phase)
         assertTrue(state.drawPile.isEmpty())
     }
+
+    @Test
+    fun tutorialGame_fullWalkthroughWins() {
+        var state = CricketGameEngine.newTutorialGame()
+        assertTrue(state.isTutorial)
+        assertEquals(8, state.drawPile.size)
+
+        // Step 1: 4 + 7 = 11 on slots 0 & 1
+        state = CricketGameEngine.toggleSelectCard(state, 0)
+        state = CricketGameEngine.toggleSelectCard(state, 1)
+        state = CricketGameEngine.confirmSelectedCombo(state)
+        state = CricketGameEngine.placeTopDrawCardOnSlot(state, 0) // 5C
+        state = CricketGameEngine.placeTopDrawCardOnSlot(state, 1) // 5D
+
+        // Step 2: Flip slot 2 (Ace) -> 5 + 5 + 1 = 11
+        state = CricketGameEngine.flipNextFaceDown(state)
+        state = CricketGameEngine.toggleSelectCard(state, 0)
+        state = CricketGameEngine.toggleSelectCard(state, 1)
+        state = CricketGameEngine.toggleSelectCard(state, 2)
+        state = CricketGameEngine.confirmSelectedCombo(state)
+        state = CricketGameEngine.placeTopDrawCardOnSlot(state, 0)
+        state = CricketGameEngine.placeTopDrawCardOnSlot(state, 1)
+        state = CricketGameEngine.placeTopDrawCardOnSlot(state, 2)
+
+        // Step 3: Flip J, Q, K on slots 3, 4, 5 -> Royal Triple
+        state = CricketGameEngine.flipNextFaceDown(state)
+        state = CricketGameEngine.flipNextFaceDown(state)
+        state = CricketGameEngine.flipNextFaceDown(state)
+        state = CricketGameEngine.toggleSelectCard(state, 3)
+        state = CricketGameEngine.toggleSelectCard(state, 4)
+        state = CricketGameEngine.toggleSelectCard(state, 5)
+        state = CricketGameEngine.confirmSelectedCombo(state)
+
+        // Final 3 blind placements empty the draw pile -> WON
+        state = CricketGameEngine.placeTopDrawCardOnSlot(state, 3)
+        state = CricketGameEngine.placeTopDrawCardOnSlot(state, 4)
+        state = CricketGameEngine.placeTopDrawCardOnSlot(state, 5)
+        assertEquals(GamePhase.WON, state.phase)
+        assertTrue(state.drawPile.isEmpty())
+    }
 }

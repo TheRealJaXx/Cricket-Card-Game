@@ -1,16 +1,22 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -31,10 +38,12 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -48,23 +57,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.game.CricketGameState
 import com.example.game.GamePhase
+import com.example.ui.theme.CardBackNavy
 import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.CreamText
 import com.example.ui.theme.FeltBorder
@@ -97,11 +112,12 @@ fun GameScreen(
     onCancelJokerPlacement: () -> Unit,
     onRequestHint: () -> Unit,
     onGiveUp: () -> Unit,
+    onStartStandardGame: () -> Unit,
     onReplay: () -> Unit
 ) {
     BackHandler(onBack = onBackToMenu)
 
-    // Root-coordinate bounds of each grid slot (0..8) for drag-and-drop hit testing
+    val haptic = LocalHapticFeedback.current
     val slotBounds = remember { mutableStateMapOf<Int, Rect>() }
     var dragOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var isDraggingDrawCard by remember { mutableStateOf(false) }
@@ -115,6 +131,11 @@ fun GameScreen(
     } else {
         null
     }
+
+    val animatedProgress by animateFloatAsState(
+        targetValue = state.deckProgress,
+        label = "deck_progress"
+    )
 
     Box(
         modifier = Modifier
@@ -151,14 +172,18 @@ fun GameScreen(
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = FeltSurface,
-                    border = BorderStroke(1.dp, FeltBorder)
+                    border = BorderStroke(1.dp, if (state.isTutorial) MintValid else FeltBorder)
                 ) {
                     Text(
-                        text = "${state.difficulty.title} • ${state.drawPile.size} left",
+                        text = if (state.isTutorial) {
+                            "Tutorial • ${state.drawPile.size} left"
+                        } else {
+                            "${state.difficulty.title} • ${state.drawPile.size} left"
+                        },
                         fontFamily = MonoFontFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = GoldAccent,
+                        color = if (state.isTutorial) MintValid else GoldAccent,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                     )
                 }
@@ -177,52 +202,97 @@ fun GameScreen(
                 }
             }
 
-            // Status / Instruction Banner
+            // Deck Progress Bar
+            LinearProgressIndicator(
+                progress = { animatedProgress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(999.dp)),
+                color = if (state.isTutorial) MintValid else GoldAccent,
+                trackColor = FeltSurface,
+                strokeCap = StrokeCap.Round
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Status / Tutorial Coach Banner
             StatusBanner(state = state, onCancelJokerPlacement = onCancelJokerPlacement)
+
+            // Combo Celebration Pill
+            AnimatedVisibility(
+                visible = state.lastComboLabel != null && state.phase == GamePhase.AWAITING_REPLACEMENT,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Surface(
+                    modifier = Modifier.padding(top = 6.dp),
+                    shape = RoundedCornerShape(999.dp),
+                    color = MintValid.copy(alpha = 0.22f),
+                    border = BorderStroke(1.dp, MintValid)
+                ) {
+                    Text(
+                        text = "✦ ${state.lastComboLabel ?: ""} (${state.combosCleared} cleared)",
+                        fontFamily = MonoFontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MintValid,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
 
             // 3x3 Card Grid
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally
+                contentAlignment = Alignment.Center
             ) {
-                for (row in 0 until 3) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
-                    ) {
-                        for (col in 0 until 3) {
-                            val idx = row * 3 + col
-                            val slot = state.grid.getOrNull(idx)
-                            if (slot != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .widthIn(max = 112.dp)
-                                        .onGloballyPositioned { coords ->
-                                            slotBounds[idx] = coords.boundsInRoot()
-                                        }
-                                ) {
-                                    PlayingCardSlot(
-                                        slot = slot,
-                                        isSelected = idx in state.selectedIndices,
-                                        isHinted = idx in state.hintedIndices,
-                                        isDragHovered = hoveredTargetIndex == idx,
-                                        isPlacingJokerMode = state.phase == GamePhase.PLACING_JOKER,
-                                        assignedJokerValue = state.jokerAssignedValue,
-                                        onClick = {
-                                            if (state.phase == GamePhase.AWAITING_REPLACEMENT && slot.awaitingCover) {
-                                                // Accessibility tap fallback in addition to drag-and-drop
-                                                onPlaceTopCardOnSlot(idx)
-                                            } else {
-                                                onCardTapped(idx)
+                val spacing = 10.dp
+                val maxCardWidthFromWidth = (maxWidth - spacing * 2) / 3f
+                val maxCardWidthFromHeight = ((maxHeight - spacing * 2) / 3f) * 0.72f
+                val cardWidth = min(min(maxCardWidthFromWidth, maxCardWidthFromHeight), 116.dp)
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(spacing),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    for (row in 0 until 3) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(spacing),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            for (col in 0 until 3) {
+                                val idx = row * 3 + col
+                                val slot = state.grid.getOrNull(idx)
+                                if (slot != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(cardWidth)
+                                            .onGloballyPositioned { coords ->
+                                                slotBounds[idx] = coords.boundsInRoot()
                                             }
-                                        }
-                                    )
+                                    ) {
+                                        PlayingCardSlot(
+                                            slot = slot,
+                                            isSelected = idx in state.selectedIndices,
+                                            isHinted = idx in state.hintedIndices,
+                                            isDragHovered = hoveredTargetIndex == idx,
+                                            isPlacingJokerMode = state.phase == GamePhase.PLACING_JOKER,
+                                            assignedJokerValue = state.jokerAssignedValue,
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                if (state.phase == GamePhase.AWAITING_REPLACEMENT && slot.awaitingCover) {
+                                                    onPlaceTopCardOnSlot(idx)
+                                                } else {
+                                                    onCardTapped(idx)
+                                                }
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -239,14 +309,21 @@ fun GameScreen(
                 JokerValuePickerCard(
                     currentValue = state.jokerAssignedValue,
                     otherSelectedSum = otherSum,
-                    onSelectValue = { value -> onSetJokerValue(value) }
+                    onSelectValue = { value ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSetJokerValue(value)
+                    }
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
-            // Bottom Control Dock: Draggable Draw Pile + Combo / Flip / Joker Controls
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Compact Bottom Control Dock
             Surface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .wrapContentHeight(),
                 shape = RoundedCornerShape(20.dp),
                 color = FeltSurface.copy(alpha = 0.94f),
                 border = BorderStroke(1.dp, FeltBorder)
@@ -258,18 +335,18 @@ fun GameScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Draggable Draw Pile Card
                     Box(
                         modifier = Modifier
                             .width(74.dp)
+                            .aspectRatio(0.72f)
                             .onGloballyPositioned { coords ->
-                                val bounds = coords.boundsInRoot()
-                                dragOriginInRoot = bounds.center
+                                dragOriginInRoot = coords.boundsInRoot().center
                             }
                             .pointerInput(state.phase, state.drawPile.size) {
                                 if (state.phase == GamePhase.AWAITING_REPLACEMENT && state.drawPile.isNotEmpty()) {
                                     detectDragGestures(
                                         onDragStart = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             isDraggingDrawCard = true
                                             dragOffset = Offset.Zero
                                         },
@@ -282,6 +359,7 @@ fun GameScreen(
                                                 idx in state.awaitingIndices && rect.contains(dragOriginInRoot + dragOffset)
                                             }?.key
                                             if (target != null) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 onPlaceTopCardOnSlot(target)
                                             }
                                             isDraggingDrawCard = false
@@ -296,6 +374,16 @@ fun GameScreen(
                             }
                             .testTag("draw_pile_card")
                     ) {
+                        if (state.drawPile.size > 1) {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .offset(x = 3.dp, y = 3.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                color = CardBackNavy.copy(alpha = 0.75f),
+                                border = BorderStroke(1.dp, FeltBorder)
+                            ) {}
+                        }
                         val drawBorder = if (state.phase == GamePhase.AWAITING_REPLACEMENT) GoldAccent else FeltBorder
                         FaceDownCardContent(
                             borderColor = drawBorder,
@@ -305,7 +393,6 @@ fun GameScreen(
                         )
                     }
 
-                    // Action Buttons Column
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -314,11 +401,13 @@ fun GameScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            // Clear Combo / Confirm Button
                             val canConfirm = state.isSelectionValidCombo &&
                                 (state.phase == GamePhase.PLAYING || state.phase == GamePhase.DEADLOCKED_WITH_JOKER)
                             Button(
-                                onClick = onConfirmCombo,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onConfirmCombo()
+                                },
                                 enabled = canConfirm,
                                 modifier = Modifier
                                     .weight(1f)
@@ -340,10 +429,12 @@ fun GameScreen(
                                 )
                             }
 
-                            // Flip Next Card Button
                             val canFlip = state.phase == GamePhase.PLAYING && state.faceDownIndices.isNotEmpty()
                             OutlinedButton(
-                                onClick = onFlipNextCard,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onFlipNextCard()
+                                },
                                 enabled = canFlip,
                                 modifier = Modifier
                                     .weight(1f)
@@ -368,12 +459,14 @@ fun GameScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            // Watch Ad for Joker
                             val canUseJoker = state.jokersRemaining > 0 &&
                                 state.phase != GamePhase.AWAITING_REPLACEMENT &&
                                 state.phase != GamePhase.PLACING_JOKER
                             Button(
-                                onClick = onWatchAdForJoker,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onWatchAdForJoker()
+                                },
                                 enabled = canUseJoker,
                                 modifier = Modifier
                                     .weight(1f)
@@ -397,7 +490,7 @@ fun GameScreen(
                                 )
                             }
 
-                            if (state.difficulty.hintsEnabled) {
+                            if (state.difficulty.hintsEnabled || state.isTutorial) {
                                 OutlinedButton(
                                     onClick = onRequestHint,
                                     enabled = state.phase == GamePhase.PLAYING,
@@ -464,9 +557,11 @@ fun GameScreen(
         if (state.phase == GamePhase.WON || state.phase == GamePhase.LOST) {
             GameResultDialog(
                 isWin = state.phase == GamePhase.WON,
+                isTutorial = state.isTutorial,
                 movesCount = state.movesCount,
                 jokersUsed = state.jokersUsed,
                 onPlayAgain = onReplay,
+                onStartStandardGame = onStartStandardGame,
                 onBackToMenu = onBackToMenu
             )
         }
@@ -478,12 +573,14 @@ private fun StatusBanner(
     state: CricketGameState,
     onCancelJokerPlacement: () -> Unit
 ) {
-    val message = when (state.phase) {
-        GamePhase.AWAITING_REPLACEMENT ->
+    val tutorialMsg = state.tutorialCoachMessage
+    val message = when {
+        tutorialMsg != null -> tutorialMsg
+        state.phase == GamePhase.AWAITING_REPLACEMENT ->
             stringResource(R.string.drag_prompt, state.awaitingIndices.size)
-        GamePhase.PLACING_JOKER ->
+        state.phase == GamePhase.PLACING_JOKER ->
             stringResource(R.string.joker_placing_banner)
-        GamePhase.DEADLOCKED_WITH_JOKER ->
+        state.phase == GamePhase.DEADLOCKED_WITH_JOKER ->
             "No moves on board — watch an ad for a Joker or tap End."
         else -> when {
             state.isSelectedRoyalTriple -> "J + Q + K Royal Triple ready!"
@@ -498,6 +595,7 @@ private fun StatusBanner(
 
     val bannerColor = when {
         state.phase == GamePhase.PLACING_JOKER -> JokerPurple
+        state.isTutorial -> MintValid.copy(alpha = 0.16f)
         state.phase == GamePhase.AWAITING_REPLACEMENT -> GoldAccent.copy(alpha = 0.18f)
         state.phase == GamePhase.DEADLOCKED_WITH_JOKER -> CoralAlert.copy(alpha = 0.2f)
         state.isSelectionValidCombo -> MintValid.copy(alpha = 0.2f)
@@ -508,7 +606,7 @@ private fun StatusBanner(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         color = bannerColor,
-        border = BorderStroke(1.dp, FeltBorder)
+        border = BorderStroke(1.dp, if (state.isTutorial) MintValid.copy(alpha = 0.7f) else FeltBorder)
     ) {
         Row(
             modifier = Modifier
@@ -517,6 +615,15 @@ private fun StatusBanner(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
+            if (state.isTutorial) {
+                Icon(
+                    imageVector = Icons.Rounded.School,
+                    contentDescription = null,
+                    tint = MintValid,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,

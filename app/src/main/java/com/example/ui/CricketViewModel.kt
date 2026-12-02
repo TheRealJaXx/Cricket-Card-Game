@@ -49,6 +49,12 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
         _screen.value = AppScreen.GAME
     }
 
+    fun startTutorial() {
+        resultRecordedForCurrentHand = false
+        _gameState.value = CricketGameEngine.newTutorialGame()
+        _screen.value = AppScreen.GAME
+    }
+
     fun returnToMenu() {
         _screen.value = AppScreen.MENU
     }
@@ -112,9 +118,14 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
         _gameState.value = next
         if (!resultRecordedForCurrentHand && (next.phase == GamePhase.WON || next.phase == GamePhase.LOST)) {
             resultRecordedForCurrentHand = true
-            val won = next.phase == GamePhase.WON
             viewModelScope.launch {
-                preferences.recordGameResult(won)
+                if (next.isTutorial) {
+                    if (next.phase == GamePhase.WON) {
+                        preferences.markTutorialCompleted()
+                    }
+                } else {
+                    preferences.recordGameResult(next.phase == GamePhase.WON)
+                }
             }
         }
     }

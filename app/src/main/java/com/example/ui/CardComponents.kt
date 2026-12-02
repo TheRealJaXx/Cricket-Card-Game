@@ -1,8 +1,11 @@
 package com.example.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,13 +42,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +79,7 @@ import com.example.ui.theme.JokerPurple
 import com.example.ui.theme.MintValid
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.MutedSage
+import kotlin.math.abs
 
 @Composable
 fun PlayingCardSlot(
@@ -82,7 +92,40 @@ fun PlayingCardSlot(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scale by animateFloatAsState(
+    val density = LocalDensity.current.density
+
+    // Track 3D flip rotation: 0f = facedown, 180f = faceup.
+    // Also triggers a fresh 0f -> 180f flip whenever a new blind-placed card lands on this slot.
+    var previousCardId by remember { mutableStateOf(slot.card.id) }
+    var previousFaceUp by remember { mutableStateOf(slot.isFaceUp) }
+    val flipRotation = remember { Animatable(if (slot.isFaceUp) 180f else 0f) }
+
+    LaunchedEffect(slot.isFaceUp, slot.card.id) {
+        val cardReplacedWhileFaceUp = slot.isFaceUp && slot.card.id != previousCardId
+        if (cardReplacedWhileFaceUp) {
+            // Newly dropped card from draw pile starts facedown and flips open!
+            flipRotation.snapTo(0f)
+            flipRotation.animateTo(
+                targetValue = 180f,
+                animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing)
+            )
+        } else if (slot.isFaceUp != previousFaceUp) {
+            flipRotation.animateTo(
+                targetValue = if (slot.isFaceUp) 180f else 0f,
+                animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing)
+            )
+        } else {
+            flipRotation.snapTo(if (slot.isFaceUp) 180f else 0f)
+        }
+        previousCardId = slot.card.id
+        previousFaceUp = slot.isFaceUp
+    }
+
+    val rotation = flipRotation.value
+    // Lift scale subtly at the 90-degree midpoint so the flip looks physical off the felt
+    val flipLiftScale = 1f + 0.09f * (1f - abs(rotation - 90f) / 90f)
+
+    val selectionScale by animateFloatAsState(
         targetValue = when {
             isDragHovered -> 1.06f
             isSelected -> 1.04f
@@ -99,7 +142,7 @@ fun PlayingCardSlot(
             isSelected -> GoldAccent
             isHinted -> MintValid
             isPlacingJokerMode -> JokerGold
-            else -> Color.White.copy(alpha = 0.18f)
+            else -> Color.White.copy(alpha = 0.2f)
         },
         label = "card_border"
     )
@@ -110,15 +153,21 @@ fun PlayingCardSlot(
         else -> 1.dp
     }
 
+    val showFront = rotation >= 90f
+
     Box(
         modifier = modifier
-            .scale(scale)
             .aspectRatio(0.72f)
+            .scale(selectionScale * flipLiftScale)
+            .graphicsLayer {
+                rotationY = if (showFront) rotation - 180f else rotation
+                cameraDistance = 12f * density
+            }
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .testTag("grid_card_${slot.index}")
     ) {
-        if (!slot.isFaceUp) {
+        if (!showFront) {
             FaceDownCardContent(
                 borderColor = borderColor,
                 borderWidth = borderWidth,
@@ -161,10 +210,10 @@ fun FaceDownCardContent(
                         colors = listOf(CardBackNavy, CardBackAccent, CardBackNavy)
                     )
                 )
-                .padding(7.dp)
+                .padding(6.dp)
                 .border(
                     width = 1.dp,
-                    color = GoldAccent.copy(alpha = if (isTargetable) 0.85f else 0.4f),
+                    color = GoldAccent.copy(alpha = if (isTargetable) 0.85f else 0.42f),
                     shape = RoundedCornerShape(9.dp)
                 ),
             contentAlignment = Alignment.Center
@@ -172,11 +221,11 @@ fun FaceDownCardContent(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = "✦",
-                    color = GoldAccent.copy(alpha = 0.75f),
-                    fontSize = 20.sp
+                    color = GoldAccent.copy(alpha = 0.8f),
+                    fontSize = 18.sp
                 )
                 if (badgeText != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = badgeText,
                         style = MaterialTheme.typography.labelMedium,
@@ -228,14 +277,14 @@ private fun FaceUpCardContent(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = "Joker card",
                         tint = JokerGold,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(26.dp)
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = if (assignedJokerValue != null) "$assignedJokerValue" else "JOKER",
                         fontFamily = DisplayFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = if (assignedJokerValue != null) 24.sp else 13.sp,
+                        fontSize = if (assignedJokerValue != null) 22.sp else 12.sp,
                         color = JokerGold
                     )
                     Text(
@@ -255,14 +304,14 @@ private fun FaceUpCardContent(
                         text = visual.rankLabel,
                         fontFamily = DisplayFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                        lineHeight = 18.sp,
+                        fontSize = 16.sp,
+                        lineHeight = 17.sp,
                         color = visual.accentColor
                     )
                     Text(
                         text = visual.suitSymbol,
-                        fontSize = 13.sp,
-                        lineHeight = 14.sp,
+                        fontSize = 12.sp,
+                        lineHeight = 13.sp,
                         color = visual.accentColor
                     )
                 }
@@ -270,7 +319,7 @@ private fun FaceUpCardContent(
                 // Center pip
                 Text(
                     text = visual.suitSymbol,
-                    fontSize = 32.sp,
+                    fontSize = 30.sp,
                     color = visual.accentColor.copy(alpha = if (isAwaitingCover) 0.35f else 0.92f),
                     modifier = Modifier.align(Alignment.Center)
                 )
@@ -280,7 +329,7 @@ private fun FaceUpCardContent(
                     text = visual.rankLabel,
                     fontFamily = DisplayFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     color = visual.accentColor.copy(alpha = 0.85f),
                     modifier = Modifier.align(Alignment.BottomEnd)
                 )
@@ -388,11 +437,24 @@ fun JokerValuePickerCard(
 @Composable
 fun GameResultDialog(
     isWin: Boolean,
+    isTutorial: Boolean,
     movesCount: Int,
     jokersUsed: Int,
     onPlayAgain: () -> Unit,
+    onStartStandardGame: () -> Unit,
     onBackToMenu: () -> Unit
 ) {
+    val titleText = when {
+        isTutorial && isWin -> "Tutorial Complete!"
+        isWin -> stringResource(R.string.win_title)
+        else -> stringResource(R.string.loss_title)
+    }
+    val subtitleText = when {
+        isTutorial && isWin -> "You mastered 11-sums, blind drops, flipping, and Royal Triples. Ready for a full 52-card hand?"
+        isWin -> stringResource(R.string.win_subtitle)
+        else -> stringResource(R.string.loss_subtitle)
+    }
+
     AlertDialog(
         onDismissRequest = {},
         containerColor = FeltSurface,
@@ -414,7 +476,7 @@ fun GameResultDialog(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = stringResource(if (isWin) R.string.win_title else R.string.loss_title),
+                    text = titleText,
                     style = MaterialTheme.typography.headlineMedium,
                     textAlign = TextAlign.Center
                 )
@@ -423,7 +485,7 @@ fun GameResultDialog(
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = stringResource(if (isWin) R.string.win_subtitle else R.string.loss_subtitle),
+                    text = subtitleText,
                     style = MaterialTheme.typography.bodyLarge,
                     textAlign = TextAlign.Center
                 )
@@ -447,11 +509,11 @@ fun GameResultDialog(
         },
         confirmButton = {
             Button(
-                onClick = onPlayAgain,
+                onClick = if (isTutorial && isWin) onStartStandardGame else onPlayAgain,
                 colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = GoldDark),
                 modifier = Modifier.testTag("play_again_button")
             ) {
-                Text(stringResource(R.string.play_again))
+                Text(if (isTutorial && isWin) "Deal Full Game" else stringResource(R.string.play_again))
             }
         },
         dismissButton = {
@@ -504,8 +566,8 @@ fun RulesDialog(onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 RuleLine("1. Deck & Values", "Standard 52-card deck. A = 1, 2–9 = face value, 10/J/Q/K = 10.")
                 RuleLine("2. Find 11 or J+Q+K", "Tap 2 or more face-up cards summing to 11, or tap Jack + Queen + King together.")
-                RuleLine("3. Blind Placement", "Clear a combo, then drag the facedown top card from the Draw Pile onto each highlighted slot. It reveals on drop.")
-                RuleLine("4. Flip When Stuck", "Tap any facedown card or Flip Card to reveal the next grid card.")
+                RuleLine("3. Blind Placement", "Clear a combo, then drag the facedown top card from the Draw Pile onto each highlighted slot. It flips open on drop.")
+                RuleLine("4. Flip When Stuck", "Tap any facedown card or Flip Card to flip the next grid card.")
                 RuleLine("5. Win & Loss", "Win by emptying the draw pile. Lose if no combo equals 11 and no facedown cards remain.")
             }
         },

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,6 +55,8 @@ import com.example.ui.theme.FeltSurface
 import com.example.ui.theme.FeltSurfaceLight
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.GoldDark
+import com.example.ui.theme.MintDark
+import com.example.ui.theme.MintValid
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.MutedSage
 
@@ -62,6 +65,7 @@ fun MenuScreen(
     stats: CricketStats,
     onSelectDifficulty: (Difficulty) -> Unit,
     onPlayClick: () -> Unit,
+    onStartTutorial: () -> Unit,
     onShowRules: () -> Unit
 ) {
     Box(
@@ -83,7 +87,7 @@ fun MenuScreen(
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Emblem + Title
             Surface(
@@ -113,7 +117,7 @@ fun MenuScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
                 text = stringResource(R.string.app_name),
@@ -126,9 +130,9 @@ fun MenuScreen(
                 color = MutedSage
             )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // Local Stats Strip
+            // Local Stats Strip with Best Streak
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -138,7 +142,7 @@ fun MenuScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 14.dp, horizontal = 20.dp),
+                        .padding(vertical = 14.dp, horizontal = 12.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     StatBadge(
@@ -155,10 +159,74 @@ fun MenuScreen(
                         "—"
                     }
                     StatBadge(label = "Win Rate", value = winRate)
+                    StatBadge(label = "Best Streak", value = "${stats.bestStreak}")
                 }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Interactive Tutorial Banner Card
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onStartTutorial)
+                    .testTag("tutorial_button"),
+                shape = RoundedCornerShape(16.dp),
+                color = if (!stats.tutorialCompleted) MintValid.copy(alpha = 0.16f) else FeltSurface.copy(alpha = 0.7f),
+                border = BorderStroke(
+                    width = if (!stats.tutorialCompleted) 1.5.dp else 1.dp,
+                    color = if (!stats.tutorialCompleted) MintValid else FeltBorder
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.School,
+                            contentDescription = null,
+                            tint = if (!stats.tutorialCompleted) MintValid else GoldAccent,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Interactive Tutorial",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = CreamText
+                            )
+                            Text(
+                                text = "Guided 1-minute hand covering 11-sums, blind drops & J+Q+K",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MutedSage
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (!stats.tutorialCompleted) MintValid else FeltSurfaceLight
+                    ) {
+                        Text(
+                            text = if (stats.tutorialCompleted) "REPLAY" else "START",
+                            fontFamily = MonoFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (!stats.tutorialCompleted) MintDark else CreamText,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
 
             // Difficulty Selector
             Row(
@@ -221,7 +289,7 @@ fun MenuScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             Button(
                 onClick = onPlayClick,
